@@ -146,6 +146,8 @@ class PlayerManager(
     private var retriedAfterError = false
     private var pendingQualityApply = false
     private var lastSavedAt = 0L
+    private var sessionRestored = false
+    private var lastSessionAt = 0L
 
     init {
         player.addListener(object : Player.Listener {
@@ -304,7 +306,7 @@ class PlayerManager(
         player.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(uri).setMediaId(video.id).setMediaMetadata(meta).build())
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = autoPlay
         loadJob = scope.launch {
             val start = library.resumePosition(video.id).takeIf { it > 5_000 }
             if (start != null) player.seekTo(start)
@@ -317,7 +319,7 @@ class PlayerManager(
         }
     }
 
-    private fun load(video: VideoItem, startMs: Long?) {
+    private fun load(video: VideoItem, startMs: Long?, autoPlay: Boolean = true) {
         cancelAutoplay()
         savePosition()
         // A retry of the same video goes on with the same report.
@@ -348,7 +350,7 @@ class PlayerManager(
                     ?: if (s.resumePlayback && !details.isLive) library.resumePosition(details.id).takeIf {
                         it > 5_000 && (details.durationSec == 0L || it < details.durationSec * 1000 - 15_000)
                     } ?: 0L else 0L
-                prepare(details, start)
+                prepare(details, start, autoPlay)
                 applySpeed(details.channelUrl)
                 sbJob?.join()
             } catch (e: Exception) {
@@ -363,7 +365,7 @@ class PlayerManager(
         channelAvatar = d.channelAvatar ?: v.channelAvatar,
     )
 
-    private fun prepare(details: VideoDetails, startMs: Long) {
+    private fun prepare(details: VideoDetails, startMs: Long, autoPlay: Boolean = true) {
         val source = MediaSources.build(details, _state.value.audioOnly)
         player.setMediaSource(source, startMs)
         player.repeatMode = if (_state.value.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -761,7 +763,48 @@ class PlayerManager(
         if (_state.value.current != null) reporter?.finish(seconds(player.currentPosition))
     }
 
+    /** What to come back to: the video, its position and when it was left. Written with each position save. */
+    private fun saveSession() {
+        val v = _state.value.current ?: return
+        if (v.id.isBlank()) return
+        // Twice a minute is enough: the position only has to survive the app being closed.
+        val now = System.currentTimeMillis()
+        if (now - lastSessionAt < 10_000) return
+        lastSessionAt = now
+        val pos = runCatching { player.currentPosition }.getOrDefault(0L)
+        val line = listOf(
+            v.id, v.title, v.channelName, v.channelUrl, v.thumbnail,
+            v.durationSec.toString(), if (v.isShort) "1" else "0",
+            pos.toString(), System.currentTimeMillis().toString(),
+        ).joinToString(SESSION_SEP) { it.replace(SESSION_SEP, " ") }
+        scope.launch { settings.set(K.lastSession, line) }
+    }
+
+    /**
+     * Puts the last video back on the mini player after the app was closed or the process was
+     * killed, paused where it was left. Runs once per process; a link or a tap replaces it.
+     */
+    fun restoreSession() {
+        if (sessionRestored) return
+        sessionRestored = true
+        val s = settings.current
+        if (!s.resumePlayback) return
+        if (_state.value.current != null) return
+        val f = s.lastSession.split(SESSION_SEP)
+        if (f.size < 9) return
+        val savedAt = f[8].toLongOrNull() ?: 0L
+        if (savedAt <= 0 || System.currentTimeMillis() - savedAt > SESSION_MAX_AGE_MS) return
+        val video = VideoItem(
+            id = f[0], title = f[1], channelName = f[2], channelUrl = f[3], thumbnail = f[4],
+            durationSec = f[5].toLongOrNull() ?: 0L, isShort = f[6] == "1",
+        )
+        if (video.id.isBlank()) return
+        _state.update { it.copy(queue = listOf(video), queueIndex = 0, queueTitle = null) }
+        load(video, f[7].toLongOrNull() ?: 0L, autoPlay = false)
+    }
+
     private fun savePosition(finished: Boolean = false) {
+        saveSession()
         val d = _state.value.details ?: return
         if (d.isLive) return
         val pos = if (finished) 0L else player.currentPosition

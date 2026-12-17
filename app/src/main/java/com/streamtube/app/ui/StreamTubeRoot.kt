@@ -134,7 +134,7 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         var shortsSession by remember { mutableStateOf<ShortsSession?>(null) }
         val reselect = remember { kotlinx.coroutines.flow.MutableSharedFlow<Any>(extraBufferCapacity = 4) }
         val refreshRequest = remember { kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4) }
-        var activeTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var activeTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(settings.lastTab.ifBlank { null }) }
         val manager = container.player
         val playerState by manager.state.collectAsState()
         val updateState by container.updater.state.collectAsState()
@@ -207,6 +207,10 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         LaunchedEffect(Unit) { links.collect { if (!actions.handleLink(it)) actions.openSearch(it) } }
         LaunchedEffect(Unit) { openPlayer.collect { if (manager.state.value.current != null) sheet.expand() } }
         LaunchedEffect(Unit) { openDownloads.collect { actions.openDownloads() } }
+        LaunchedEffect(activeTab) {
+            activeTab?.let { container.settings.set(com.streamtube.app.data.prefs.K.lastTab, it) }
+        }
+        LaunchedEffect(Unit) { container.player.restoreSession() }
         LaunchedEffect(Unit) { container.accountSync.results.collect { actions.toast(it.summary()) } }
         LaunchedEffect(Unit) {
             manager.events.collect { e ->
@@ -270,11 +274,16 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                 add(Tab(LibraryRoute, R.string.nav_you, AppIcons.LibraryOutlined, AppIcons.Library))
             }
             val start: Any = remember {
-                when (settings.startPage) {
-                    "shorts" -> ShortsRoute
-                    "subscriptions" -> SubscriptionsRoute
-                    "library" -> LibraryRoute
-                    else -> HomeRoute
+                // Reopen on the tab he was on, unless he set a specific start page.
+                val resume = tabs.firstOrNull { it.route::class.qualifiedName == settings.lastTab }?.route
+                when {
+                    settings.startPage == "home" && resume != null -> resume
+                    else -> when (settings.startPage) {
+                        "shorts" -> ShortsRoute
+                        "subscriptions" -> SubscriptionsRoute
+                        "library" -> LibraryRoute
+                        else -> HomeRoute
+                    }
                 }
             }
 

@@ -66,6 +66,9 @@ data class AppSettings(
     val accent: Long = 0xFFFF0033,
     val roundedThumbnails: Boolean = true,
     val startPage: String = "home",
+    /** The tab and the video to come back to when the app is opened again. */
+    val lastTab: String = "",
+    val lastSession: String = "",
     val gridColumns: Int = 0,
     val showNavLabels: Boolean = true,
     val region: String = "",
@@ -171,6 +174,8 @@ object K {
     val accent = longPreferencesKey("accent")
     val roundedThumbnails = booleanPreferencesKey("rounded_thumbnails")
     val startPage = stringPreferencesKey("start_page")
+    val lastTab = stringPreferencesKey("last_tab")
+    val lastSession = stringPreferencesKey("last_session")
     val gridColumns = intPreferencesKey("grid_columns")
     val showNavLabels = booleanPreferencesKey("show_nav_labels")
     val region = stringPreferencesKey("region")
@@ -276,6 +281,8 @@ fun Preferences.toSettings(): AppSettings {
         accent = this[K.accent] ?: d.accent,
         roundedThumbnails = this[K.roundedThumbnails] ?: d.roundedThumbnails,
         startPage = this[K.startPage] ?: d.startPage,
+        lastTab = this[K.lastTab] ?: d.lastTab,
+        lastSession = this[K.lastSession] ?: d.lastSession,
         gridColumns = this[K.gridColumns] ?: d.gridColumns,
         showNavLabels = this[K.showNavLabels] ?: d.showNavLabels,
         region = this[K.region] ?: d.region,
