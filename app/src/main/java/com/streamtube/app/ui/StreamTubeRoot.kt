@@ -127,6 +127,9 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         val nav = rememberNavController()
         val sheet = remember { PlayerSheetState() }
         val snackbar = remember { SnackbarHostState() }
+        // Nothing on the player is a text field: drop any focus a field kept from another
+        // screen, so the keyboard cannot come back when a sheet or dialog window closes.
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         val scope = rememberCoroutineScope()
         var menuFor by remember { mutableStateOf<MenuTarget?>(null) }
         var saveFor by remember { mutableStateOf<VideoItem?>(null) }
@@ -211,6 +214,10 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
             activeTab?.let { container.settings.set(com.streamtube.app.data.prefs.K.lastTab, it) }
         }
         LaunchedEffect(Unit) { container.player.restoreSession() }
+        // A menu, save or download sheet takes the screen; a field behind it must not keep focus.
+        LaunchedEffect(menuFor, saveFor, downloadFor) {
+            if (menuFor != null || saveFor != null || downloadFor != null) focusManager.clearFocus(force = true)
+        }
         LaunchedEffect(Unit) { container.accountSync.results.collect { actions.toast(it.summary()) } }
         LaunchedEffect(Unit) {
             manager.events.collect { e ->
@@ -223,6 +230,7 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         val hasPlayer = playerState.current != null
         LaunchedEffect(hasPlayer) {
             if (hasPlayer) {
+                focusManager.clearFocus(force = true)
                 hooks.ensureMediaSession()
                 if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)

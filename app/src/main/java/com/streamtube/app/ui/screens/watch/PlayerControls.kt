@@ -176,6 +176,7 @@ fun PlayerControls(
     }
     val latestState by rememberUpdatedState(state)
     val latestSettings by rememberUpdatedState(settings)
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val latestStep by rememberUpdatedState(step)
     val tapScope = rememberCoroutineScope()
     val latestSwipeUp by rememberUpdatedState(onSwipeUp)
@@ -197,6 +198,8 @@ fun PlayerControls(
                     val slop = 48.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // The video is not a text field: a tap here dismisses the keyboard.
+                        focusManager.clearFocus(force = true)
                         val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
                         if (up == null) {
                             // Held (or dragged away): hold for 2x while it stays down.
