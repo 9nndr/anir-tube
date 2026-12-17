@@ -146,7 +146,7 @@ class AppUpdater(
     private fun fetchLatestAndroidRelease(): Result<AppRelease?> = runCatching {
         val req = Request.Builder()
             .url("https://api.github.com/repos/$REPO/releases?per_page=15")
-            .header("قبول", "application/vnd.github+json")
+            .header("Accept", "application/vnd.github+json")
             .header("User-Agent", Http.BROWSER_UA)
             .build()
         val body = Http.client.newCall(req).execute().use { resp ->
@@ -161,7 +161,7 @@ class AppUpdater(
             val tag = obj["tag_name"]?.jsonPrimitive?.content ?: continue
             val assets = obj["assets"] as? JsonArray ?: continue
             val parsed = pickApkAsset(tag, obj, assets) ?: continue
-            if (!isNewer(parsed.version, BuildConfig.VERSION_NAME)) continue
+            if (!isNewer(parsed.version, BuildConfig.VERSION_NAME.substringBefore('-'))) continue
             // The same APK may also be attached to a desktop release: its own Android release has the right notes.
             val cmp = if (best == null) 1 else compareVersions(parsed.version, best.version)
             if (cmp > 0 || (cmp == 0 && best != null && parsed.tag.startsWith("android-") && !best.tag.startsWith("android-"))) {
@@ -272,8 +272,8 @@ class AppUpdater(
     }
 
     companion object {
-        private const val REPO = "Avaneesh-Inamdar/Stream-Tube-Desktop"
-        private val ALLOWED_REPOS = listOf(REPO, "StreamTubeProject/Stream-Tube-Desktop")
+        private const val REPO = "9nndr/anir-tube"
+        private val ALLOWED_REPOS = listOf(REPO)
 
         internal fun extractApkVersion(fileName: String): String? {
             val stem = fileName.removeSuffix(".apk").removeSuffix(".APK")
