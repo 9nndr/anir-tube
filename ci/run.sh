@@ -38,7 +38,7 @@ adb logcat -v time > logcat-full.txt 2>&1 &
 LOGPID=$!
 
 step "cold start"
-adb shell am start -W -n y.y/.MainActivity
+adb shell am start -W -n y.y/com.streamtube.app.MainActivity
 wait_focus y.y 45
 sleep 8
 shot 01-home
@@ -96,7 +96,7 @@ adb shell input keyevent 4
 sleep 3
 adb shell am force-stop y.y
 sleep 2
-adb shell am start -n y.y/.MainActivity -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+adb shell am start -n y.y/com.streamtube.app.MainActivity -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 wait_focus y.y 45
 sleep 12
 shot 09-player-direct
@@ -112,6 +112,25 @@ tap "عادي"
 sleep 4
 shot 10-after-speed-direct
 state 15-after-speed-direct
+
+step "focus the comment box (a real text field) then open the player settings"
+adb shell uiautomator dump /sdcard/ui.xml
+adb exec-out cat /sdcard/ui.xml > ui-comments.xml
+dumpui 80
+python3 ci/tap.py tap "أضف تعليقاً" || true
+sleep 4
+state 18-comment-focused
+shot 12-comment-focused
+tap "الإعدادات" || true
+sleep 4
+state 19-settings-after-comment
+tap "سرعة التشغيل" || true
+sleep 3
+state 20-speed-after-comment
+tap "عادي" || true
+sleep 4
+shot 13-after-speed-after-comment
+state 21-after-speed-after-comment
 
 step "tap the video surface"
 adb shell input tap 160 200
