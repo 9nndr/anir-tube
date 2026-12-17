@@ -1,4 +1,4 @@
-name: IME repro
+name: IME repro 2
 
 on:
   workflow_dispatch:
@@ -84,7 +84,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            bash ci/run.sh
+            bash ci/run2.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

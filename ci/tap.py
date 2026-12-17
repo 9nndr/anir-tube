@@ -59,6 +59,23 @@ def main():
     if cmd == "tapxy":
         sh("shell", "input", "tap", sys.argv[2], sys.argv[3])
         return
+    if cmd == "scroll":
+        needle = sys.argv[2]
+        tries = int(sys.argv[3]) if len(sys.argv) > 3 else 6
+        for i in range(tries):
+            root = tree()
+            hits = [n for n in root.iter("node")
+                    if needle in (n.get("text") or "") or needle in (n.get("content-desc") or "")]
+            if hits:
+                c = center(hits[0].get("bounds"))
+                print(f"found {needle!r} after {i} scrolls at {c}")
+                sh("shell", "input", "tap", str(c[0]), str(c[1]))
+                return
+            print(f"scroll {i}: {needle!r} not visible")
+            sh("shell", "input", "swipe", "160", "520", "160", "240", "250")
+            import time; time.sleep(1)
+        print(f"NOT FOUND {needle!r} after {tries} scrolls")
+        sys.exit(3)
     if cmd == "focus":
         root = tree()
         for n in root.iter("node"):
