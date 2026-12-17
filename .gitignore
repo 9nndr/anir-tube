@@ -1,0 +1,12 @@
+build/
+.gradle/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+# Signing material is injected by CI from repository secrets; never commit it
+keystore/
+*.keystore
+*.jks
+keystore.properties

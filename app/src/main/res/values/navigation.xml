@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_shorts">Shorts</string>
+    <string name="nav_subs">الاشتراكات</string>
+    <string name="nav_you">أنت</string>
+    <string name="action_search">بحث</string>
+    <string name="action_settings">الإعدادات</string>
+    <string name="action_back">رجوع</string>
+    <string name="home_all">الكل</string>
+    <string name="home_recent">تم تحميله مؤخراً</string>
+    <string name="home_gaming">الألعاب</string>
+    <string name="home_music">الموسيقى</string>
+    <string name="home_movies">الأفلام والعروض الترويجية</string>
+    <string name="home_podcasts">البودكاست</string>
+    <string name="home_live">مباشر</string>
+    <string name="home_no_recent">لا توجد تحميلات حديثة</string>
+    <string name="home_empty">لا شيء هنا بعد</string>
+    <string name="home_subscribe">اشترك في القنوات وستظهر فيديوهاتها الجديدة من آخر أسبوعين هنا.</string>
+    <string name="home_refresh">اسحب لأسفل للتحديث.</string>
+</resources>
