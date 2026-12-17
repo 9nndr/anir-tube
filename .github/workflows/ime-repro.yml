@@ -1,0 +1,205 @@
+name: IME repro
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 36
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore signing keystore from repository secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/keystore/anirtube.keystore"
+          mkdir -p "$(dirname "$KS")"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          echo "ANDROID_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "ANDROID_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Assemble release APK
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | head -1)
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          sha256sum app/build/outputs/apk/release/app-release.apk
+          ls -l app/build/outputs/apk/release/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anirtube-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: anirtube-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Drive the real UI on Android 11 (API 30)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set +e
+            adb install -r apk/app-release.apk
+            adb shell dumpsys package y.y | grep -E "versionName|versionCode" | head -3
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            adb logcat -c
+            ( adb logcat -v time > logcat-full.txt & echo $! > logcat.pid )
+            state() {
+              echo "===== STATE $1 ====="
+              adb shell dumpsys input_method > "ime-$1.txt"
+              grep -E "mInputShown|mShowRequested|mCurFocusedWindow|mServedView|mCurMethodId" "ime-$1.txt" | head -8
+              adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -2
+            }
+            shot() { adb exec-out screencap -p > "$1.png"; ls -l "$1.png"; }
+
+            adb shell am start -W -n y.y/.MainActivity
+            sleep 18
+            shot 01-home
+            state 01-home
+
+            echo "##### positive path: search field"
+            python3 ci/tap.py tap "بحث"
+            sleep 3
+            shot 02-search
+            state 02-search-open
+            adb shell input text "quran"
+            sleep 2
+            state 03-search-typed
+            adb shell input keyevent 66
+            sleep 8
+            shot 03-results
+            state 04-results
+            python3 ci/tap.py dump | head -40
+
+            echo "##### leave search with back"
+            adb shell input keyevent 4
+            sleep 3
+            shot 04-home-back
+            state 05-home-back
+
+            echo "##### open a video straight from a link"
+            adb shell am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            sleep 14
+            shot 05-player
+            state 06-player
+            python3 ci/tap.py dump | head -60
+
+            echo "##### player settings: speed"
+            python3 ci/tap.py tap "الإعدادات"
+            sleep 3
+            shot 06-settings
+            state 07-settings
+            python3 ci/tap.py tap "سرعة التشغيل"
+            sleep 3
+            shot 07-speed
+            state 08-speed
+            python3 ci/tap.py tap "عادي"
+            sleep 3
+            shot 08-after-speed
+            state 09-after-speed
+
+            echo "##### repeat settings open/close twice"
+            for i in 1 2; do
+              python3 ci/tap.py tap "الإعدادات"; sleep 2; state "10-settings-$i"
+              python3 ci/tap.py tap "سرعة التشغيل"; sleep 2; state "11-speed-$i"
+              python3 ci/tap.py tap "عادي"; sleep 2; shot "09-closed-$i"; state "12-closed-$i"
+            done
+
+            echo "##### tap the player surface and controls"
+            python3 ci/tap.py tapxy 540 500
+            sleep 2; shot 10-player-tap; state 13-player-tap
+            python3 ci/tap.py tap "تشغيل" 2>/dev/null || true
+            sleep 2; state 14-play-toggle
+
+            echo "##### search result -> player -> settings"
+            adb shell input keyevent 4
+            sleep 2
+            python3 ci/tap.py tap "بحث"
+            sleep 3
+            adb shell input text "quran"
+            sleep 2
+            adb shell input keyevent 66
+            sleep 8
+            state 15-search-again
+            python3 ci/tap.py dump | head -40
+            python3 ci/tap.py tap "quran" 1
+            sleep 10
+            shot 11-player-from-search
+            state 16-player-from-search
+            python3 ci/tap.py tap "الإعدادات"
+            sleep 3
+            state 17-settings-from-search
+            python3 ci/tap.py tap "سرعة التشغيل"
+            sleep 2
+            state 18-speed-from-search
+            python3 ci/tap.py tap "عادي"
+            sleep 3
+            shot 12-after-speed-from-search
+            state 19-after-speed-from-search
+
+            echo "##### comments composer"
+            adb shell input keyevent 4
+            sleep 2
+            adb shell uiautomator dump /sdcard/ui.xml
+            adb exec-out cat /sdcard/ui.xml > ui-final.xml
+            python3 ci/tap.py dump | head -80
+
+            kill "$(cat logcat.pid)" 2>/dev/null
+            sleep 1
+            grep -iE "InputMethodManager|ImeTracker|showSoftInput|hideSoftInput" logcat-full.txt | tail -120 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ime-evidence
+          path: |
+            *.png
+            *.xml
+            ime-*.txt
+            logcat-full.txt
