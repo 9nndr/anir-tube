@@ -44,6 +44,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
+/** Field separator inside the saved player session. */
+private const val SESSION_SEP = "\u0001"
+
+/** A session older than this is not worth restoring. */
+private const val SESSION_MAX_AGE_MS = 14L * 24 * 3600 * 1000
+
 @Immutable
 data class QualityOption(val height: Int, val fps: Int, val label: String)
 
@@ -306,7 +312,7 @@ class PlayerManager(
         player.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(uri).setMediaId(video.id).setMediaMetadata(meta).build())
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.prepare()
-        player.playWhenReady = autoPlay
+        player.playWhenReady = true
         loadJob = scope.launch {
             val start = library.resumePosition(video.id).takeIf { it > 5_000 }
             if (start != null) player.seekTo(start)
@@ -370,7 +376,7 @@ class PlayerManager(
         player.setMediaSource(source, startMs)
         player.repeatMode = if (_state.value.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = autoPlay
         _state.update { it.copy(loading = false) }
     }
 
